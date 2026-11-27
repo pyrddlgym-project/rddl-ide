@@ -165,7 +165,7 @@ class TestJaxPlanProvider(unittest.TestCase):
             jax_config.load_config_from_string(text)
         online = read_config(JaxPlanProvider(online=True).to_config(
             JaxPlanProvider(online=True).initial_state()))
-        self.assertEqual(online['Planner']['planner'], 'JaxLMMAESPlanner')
+        self.assertEqual(online['Planner']['planner'], 'JaxBackpropPlanner')
 
     def test_offline_run(self):
         import pyRDDLGym
