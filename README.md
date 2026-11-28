@@ -24,7 +24,7 @@
 
 ## Installation
 
-To install, you will need ``pyRDDLGym>=2.7`` from [here](https://github.com/pyrddlgym-project/pyRDDLGym), and for the GUI to work you also need ``pygments``, ``customtkinter`` and ``CtkMenuBar``. To run the various baselines, you will also need the 
+To install, you will need ``pyRDDLGym>=3.0`` from [here](https://github.com/pyrddlgym-project/pyRDDLGym), and for the GUI to work you also need ``pygments``, ``customtkinter`` and ``CtkMenuBar``. To run the various baselines, you will also need the 
 [prerequisite packages](https://github.com/pyrddlgym-project). 
 
 To install directly with pip with all the prerequisites:
