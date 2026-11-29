@@ -7,6 +7,7 @@ from pygments.styles import get_style_by_name
 import re
 
 from rddl_ide.core import touch
+from rddl_ide.core.completion import Completer
 from rddl_ide.core.textfile import FileFormat
 
 PYTHON_GRAMMAR = [
@@ -36,6 +37,13 @@ PYTHON_GRAMMAR = [
     (token.Comment, r"(?P<COMMENT>#[^\n]*)")
 ]
 
+# the built-in functions and aggregations of RDDL, which its lexer does not reserve
+RDDL_FUNCTIONS = ('abs', 'sgn', 'round', 'floor', 'ceil', 'cos', 'sin', 'tan', 'acos', 'asin',
+                  'atan', 'cosh', 'sinh', 'tanh', 'exp', 'ln', 'sqrt', 'lngamma', 'gamma',
+                  'div', 'mod', 'fmod', 'min', 'max', 'pow', 'log', 'hypot', 'probe')
+RDDL_AGGREGATIONS = ('sum', 'avg', 'prod', 'min', 'max', 'exists', 'forall', 'argmax',
+                     'argmin')
+
 RDDL_GRAMMAR = [
     (token.Keyword, r'\b(?P<KEYWORD>if|then|else|switch|case|default|otherwise)\b'),
     (token.Keyword, (r'\b(?P<COMPONENT>domain|requirements|types|objects|pvariables|cpfs|cdfs|reward|'
@@ -46,11 +54,8 @@ RDDL_GRAMMAR = [
                      r'interm-fluent|derived-fluent|non-fluent|param-fluent)\b')),
     (token.Keyword.Type, r'\b(?P<TYPES>bool|int|real|object)\b'),
     (token.Keyword.Constant, r'\b(?P<CONSTANT>true|false|pos-inf|neg-inf)\b'),
-    (token.Name.Builtin, (r"([^.'\"\\#]\b|^)(?P<BUILTIN>abs|sgn|round|floor|ceil|cos|sin|tan|" 
-                          r"acos|asin|atan|cosh|sinh|tanh|exp|ln|sqrt|lngamma|gamma|"
-                          r"div|mod|fmod|min|max|pow|log|hypot|probe"
-                          r")\b")),
-    (token.Name.Builtin, r'\b(?P<AGGREGATION>sum|avg|prod|minimum|maximum|exists|forall|argmax|argmin)'),
+    (token.Name.Builtin, rf"([^.'\"\\#]\b|^)(?P<BUILTIN>{'|'.join(RDDL_FUNCTIONS)})\b"),
+    (token.Name.Builtin, rf"\b(?P<AGGREGATION>{'|'.join(RDDL_AGGREGATIONS)})(?=_)"),
     (token.Name.Builtin, r'\b(?P<MATRIX>det|inverse|pinverse|cholesky|row|col)\b'),
     (token.Name.Builtin, (r'\b(?P<RANDOM>KronDelta|DiracDelta|Bernoulli|Normal|Uniform|'
                           r'Poisson|Exponential|Weibull|Gamma|Binomial|NegativeBinomial|'
@@ -130,6 +135,7 @@ class CTkCodeViewer(CTkTextbox):
         self._style_tags()
         self._highlight_pending = False
         self._track_edits()
+        self.completer = Completer(self, 'python' if language == 'python' else 'rddl')
 
     def _track_edits(self):
         '''Marks the lines that each insertion or deletion changes with EDITED_TAG, which

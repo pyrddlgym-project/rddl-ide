@@ -452,6 +452,10 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
             '<FocusIn>', lambda _, e=editor: last_focused.__setitem__(0, e), add='+')
         status_bar.track(editor)
     policy_pane.changed.append(status_bar.update_position)
+
+    # the domain and instance complete each other's names, e.g. a non-fluent's
+    for editor in (domain_editor, inst_editor):
+        editor.completer.texts = lambda: (domain_editor.content(), inst_editor.content())
     
     def _edit_event(event):
         editor = last_focused[0]
