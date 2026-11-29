@@ -183,8 +183,8 @@ def summarize(domain: str, instance: str) -> List[Tuple[str, List[Tuple[str, str
             constraints.append(('Action bounds', '\n'.join(bound_rows)))
         if loose_rows:
             constraints.append(('Not a bound', '\n'.join(loose_rows)))
-        problem = _initial_problem(env.sampler)
-        constraints.append(('Initial state', '✗ ' + problem if problem else
+        initial = _initial_problem(env.sampler)
+        constraints.append(('Initial state', '✗ ' + initial if initial else
                             '✓ invariants hold and the no-op action satisfies the '
                             'preconditions'))
         fluents.append(('Irrelevant', ', '.join(_irrelevant(domain, instance)) or 'none'))

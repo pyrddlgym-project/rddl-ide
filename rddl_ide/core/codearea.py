@@ -168,7 +168,6 @@ class CTkCodeViewer(CTkTextbox):
         def dispatch(operation, *args):
             if operation == 'see':
                 unfold(args[0])
-            if operation not in ('insert', 'delete', 'replace'):
                 return call(original, operation, *args)
 
             # marks where each change starts, which stay there as the text changes; text
@@ -194,8 +193,17 @@ class CTkCodeViewer(CTkTextbox):
                 self.after_idle(self._highlight_edits)
             return result
 
-        self.tk.createcommand(widget, dispatch)
-        textbox._tclCommands = (textbox._tclCommands or []) + [widget]
+        # other operations are forwarded in Tcl: an error raised in a Python command is
+        # re-raised by mainloop even when the caller catches it (e.g. index sel.first)
+        python = widget + '_dispatch'
+        self.tk.createcommand(python, dispatch)
+        self.tk.eval(f'proc {widget} {{operation args}} {{\n'
+                     f'  if {{$operation in {{insert delete replace see}}}} {{\n'
+                     f'    return [{python} $operation {{*}}$args]\n'
+                     f'  }}\n'
+                     f'  return [{original} $operation {{*}}$args]\n'
+                     f'}}')
+        textbox._tclCommands = (textbox._tclCommands or []) + [python, widget]
 
     def _highlight_edits(self):
         self._highlight_pending = False
