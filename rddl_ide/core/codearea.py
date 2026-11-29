@@ -8,6 +8,8 @@ import re
 
 from rddl_ide.core import touch
 from rddl_ide.core.completion import Completer
+from rddl_ide.core.popup import palette
+from rddl_ide.core.sections import FOLDED_TAG, SectionView
 from rddl_ide.core.textfile import FileFormat
 
 PYTHON_GRAMMAR = [
@@ -134,6 +136,8 @@ class CTkCodeViewer(CTkTextbox):
         self._textbox.bind('<<Modified>>', self._schedule_check, add='+')
         self._style_tags()
         self._highlight_pending = False
+        self.gutter = None
+        self.sections = None if language == 'python' else SectionView(self)
         self._track_edits()
         self.completer = Completer(self, 'python' if language == 'python' else 'rddl')
 
@@ -146,7 +150,17 @@ class CTkCodeViewer(CTkTextbox):
         call = self.tk.call
         call('rename', widget, original)
 
+        def unfold(index):
+            '''Shows the folded lines at the index, e.g. where a search or an edit is.'''
+            if FOLDED_TAG in call(original, 'tag', 'names', index):
+                call(original, 'tag', 'remove', FOLDED_TAG,
+                     *call(original, 'tag', 'prevrange', FOLDED_TAG, f'{index} + 1 chars'))
+                if self.gutter is not None:
+                    self.gutter.schedule()
+
         def dispatch(operation, *args):
+            if operation == 'see':
+                unfold(args[0])
             if operation not in ('insert', 'delete', 'replace'):
                 return call(original, operation, *args)
 
@@ -165,6 +179,8 @@ class CTkCodeViewer(CTkTextbox):
             for mark in marks:
                 call(original, 'tag', 'add', EDITED_TAG, f'{mark} linestart',
                      f'{mark} + {inserted} chars lineend')
+                unfold(mark)  # an edit in or right after folded lines shows them
+                unfold(f'{mark} - 1 chars')
                 call(original, 'mark', 'unset', mark)
             if not self._highlight_pending:
                 self._highlight_pending = True
@@ -289,6 +305,7 @@ class CTkCodeViewer(CTkTextbox):
         self.tag_config(
             BRACKET_ERROR_TAG, foreground=self._apply_appearance_mode(ERROR_UNDERLINE))
         self.tag_lower(BRACKET_TAG, 'sel')
+        self.tag_config(FOLDED_TAG, elide=True)
 
     def _set_appearance_mode(self, mode_string):
         super()._set_appearance_mode(mode_string)
@@ -343,12 +360,18 @@ class LineNumbers(tkinter.Canvas):
     of that line, redrawn whenever the view scrolls, the text changes or it resizes.'''
 
     PADDING = 8
+    FOLD_WIDTH = 12
+    FOLD_TOUCH_WIDTH = 28
 
     def __init__(self, master, viewer: CTkTextbox):
         super().__init__(master, highlightthickness=0, bd=0, width=1)
         self.viewer = viewer
         self.textbox = viewer._textbox
         self._pending = False
+        self.tag_bind('fold', '<Button-1>', self._fold_clicked)
+        self.tag_bind('fold', '<Enter>', lambda _: self.configure(cursor='hand2'))
+        self.tag_bind('fold', '<Leave>', lambda _: self.configure(cursor=''))
+        touch.on_change(self.schedule)
 
         # the text calls its yscrollcommand whenever its view changes, however scrolled
         scrollbar_set = viewer._y_scrollbar.set
@@ -385,22 +408,61 @@ class LineNumbers(tkinter.Canvas):
             last = int(self.textbox.index('end-1c').split('.')[0])
             digits_width = int(
                 self.tk.call('font', 'measure', text_font, '0' * len(str(last))))
-            width = digits_width + 2 * self.PADDING
-            self.configure(width=width, bg=color(self.viewer.cget('fg_color')))
+            sections = self.viewer.sections
+            scale = self.viewer._get_widget_scaling()
+            fold_width = round(touch.size(self.FOLD_WIDTH, self.FOLD_TOUCH_WIDTH) * scale) \
+                if sections else 0
+            width = digits_width + 2 * self.PADDING + fold_width
+            background = color(self.viewer.cget('fg_color'))
+            self.configure(width=width, bg=background)
             self.delete('all')
+            folds = sections.update() if sections else {}
+            ascent = int(self.tk.call('font', 'metrics', text_font, '-ascent'))
 
-            # dlineinfo is relative to the text, which is inset in the viewer
+            # dlineinfo is relative to the text, which is inset in the viewer; the lines
+            # of folded sections are not shown, so the numbers skip from their first line
+            # to the line after them
             top = self.textbox.winfo_rooty() - self.winfo_rooty()
-            first = int(self.textbox.index('@0,0').split('.')[0])
-            for line in range(first, last + 1):
+            ranges = [int(str(index).split('.')[0])
+                      for index in self.textbox.tag_ranges(FOLDED_TAG)]
+            hidden = dict(zip(ranges[0::2], ranges[1::2]))
+            (line, last_shown) = (int(self.textbox.index(index).split('.')[0]) for index in
+                                  ('@0,0', f'@0,{self.textbox.winfo_height()}'))
+            for line in range(line, last_shown + 1):
+                if any(first <= line < end for (first, end) in hidden.items()):
+                    continue
                 info = self.textbox.dlineinfo(f'{line}.0')
-                if info is None: 
-                    break
-                self.create_text(width - self.PADDING, top + info[1], anchor='ne',
+                if info is None:
+                    continue
+                y = top + info[1] + info[4] - ascent  # the top of the text, below any gap
+                self.create_text(self.PADDING + digits_width, y, anchor='ne',
                                  text=str(line), font=text_font,
                                  fill=color(self.viewer.cget('text_color')))
+                if line in folds:
+                    self._chevron(line, digits_width + self.PADDING * 3 // 2 + fold_width // 2,
+                                  y + ascent // 2, fold_width, sections.folded(line), scale,
+                                  background)
         except TclError:
             pass
+
+    def _chevron(self, line, x, y, width, folded, scale, background):
+        '''Draws ▸ for a folded section's header, else ▾, centred on (x, y), which a click
+        or tap toggles anywhere in a target as wide as the fold column and at least as
+        tall as a line (in tablet mode, as tall as a finger needs).'''
+        tags = ('fold', f'line{line}')
+        half = max(self.textbox.tk.call('font', 'metrics', self.textbox.cget('font'),
+                                        '-linespace'), touch.size(0, touch.TARGET) * scale) / 2
+        self.create_rectangle(x - width / 2, y - half, x + width / 2, y + half,
+                              fill=background, outline='', tags=tags)
+        s = touch.size(3.5, 5) * scale
+        points = ((x - s / 2, y - s), (x + s / 2, y), (x - s / 2, y + s)) if folded else \
+            ((x - s, y - s / 2), (x, y + s / 2), (x + s, y - s / 2))
+        self.create_line(*points, fill=palette('text_muted'), width=max(1, round(1.5 * scale)),
+                         capstyle='round', joinstyle='round', tags=tags)
+
+    def _fold_clicked(self, _):
+        line = next(tag for tag in self.gettags('current') if tag.startswith('line'))
+        self.viewer.sections.toggle(int(line[4:]))
 
 
 # monospace fonts in order of preference: Windows, macOS, then common Linux fonts
