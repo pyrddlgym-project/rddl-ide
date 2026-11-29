@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import tkinter
 from tkinter import TclError, font
 from customtkinter import AppearanceModeTracker, CTkTextbox, CTkScrollbar
@@ -107,9 +108,9 @@ class CTkCodeViewer(CTkTextbox):
         super().__init__(*args, width=width, height=height, **kwargs)
         self.styles = theme
         if language == 'python':
-            self.patterns = PYTHON_GRAMMAR
+            (self.patterns, self.comment) = (PYTHON_GRAMMAR, '#')
         else:
-            self.patterns = RDDL_GRAMMAR
+            (self.patterns, self.comment) = (RDDL_GRAMMAR, '//')
 
         # brackets in comments and strings are not matched; a docstring before a string
         self.skipped = re.compile('|'.join(
@@ -142,18 +143,46 @@ class CTkCodeViewer(CTkTextbox):
         self.mark_saved()
         self._textbox.event_generate('<<TextReplaced>>')
 
-    def replace_text(self, text):
-        '''Replaces the whole text as one step, which undo takes back.'''
+    @contextmanager
+    def _one_step(self):
+        '''Makes the edits inside one step, which undo takes back.'''
         self.edit_separator()
         self._textbox.configure(autoseparators=False)
         try:
-            self.delete('1.0', 'end')
-            self.insert('1.0', text)
+            yield
         finally:
             self._textbox.configure(autoseparators=True)
         self.edit_separator()
         self.apply()
+
+    def replace_text(self, text):
+        '''Replaces the whole text as one step, which undo takes back.'''
+        with self._one_step():
+            self.delete('1.0', 'end')
+            self.insert('1.0', text)
         self._textbox.event_generate('<<TextReplaced>>')
+
+    def toggle_comment(self):
+        '''Comments out the selected lines, else the line of the cursor, or uncomments them
+        if all of them are comments, as one step for undo. Blank lines stay as they are.'''
+        try:
+            (first, last) = (self.index('sel.first'), self.index('sel.last'))
+        except TclError:
+            first = last = self.index('insert')
+        (start, end) = (int(first.split('.')[0]), int(last.split('.')[0]))
+        if end > start and last.endswith('.0'):
+            end -= 1
+        lines = [(i, self.get(f'{i}.0', f'{i}.end')) for i in range(start, end + 1)]
+        lines = [(i, len(line) - len(line.lstrip()), line.lstrip())
+                 for (i, line) in lines if line.strip()]
+        uncomment = all(code.startswith(self.comment) for (_, _, code) in lines)
+        with self._one_step():
+            for (i, indent, code) in lines:
+                if uncomment:
+                    size = len(self.comment) + code[len(self.comment):].startswith(' ')
+                    self.delete(f'{i}.{indent}', f'{i}.{indent + size}')
+                else:
+                    self.insert(f'{i}.{indent}', self.comment + ' ')
 
     def content(self):
         '''The text, without the new line that Tk always adds at the end.'''

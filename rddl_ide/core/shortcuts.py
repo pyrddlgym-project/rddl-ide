@@ -13,6 +13,9 @@ ALT = 0x10 if MAC else (0x20000 if WINDOWS else 0x8)  # Option on macOS
 
 Key = Tuple[bool, bool, bool, str]
 
+# the Tk names of keys whose shortcuts are written as the character, e.g. Ctrl+/
+KEYSYMS = {'slash': '/'}
+
 
 def label(key: str, control: bool=False, shift: bool=False, alt: bool=False) -> str:
     '''The text of a shortcut, e.g. Ctrl+Shift+S (or ⇧⌘S on macOS).'''
@@ -58,7 +61,8 @@ class Shortcuts:
         if WINDOWS and control and alt:
             return None
         command = self._commands.get(
-            (control, alt, bool(event.state & SHIFT), event.keysym.lower()))
+            (control, alt, bool(event.state & SHIFT),
+             KEYSYMS.get(event.keysym, event.keysym).lower()))
         if command is None:
             return None
         try:

@@ -219,6 +219,12 @@ def _goto(pen):
     pen.line((6, 9), (9, 12), (6, 15))
 
 
+def _comment(pen):
+    '''Two slashes, as in // of a comment.'''
+    for x in (4, 12):
+        pen.line((x, 20), (x + 8, 4))
+
+
 def _format(pen):
     '''Lines of code, indented.'''
     for (x, y, end) in ((3, 4.5, 21), (8, 9.5, 21), (8, 14.5, 17), (3, 19.5, 14)):
@@ -360,8 +366,8 @@ DRAWINGS = {'new': _new, 'load': _load, 'repository': _repository, 'save': _save
             'load_weights': _load_weights, 'save_weights': _save_weights, 'run': _run,
             'record': _record, 'stop': _stop, 'undo': _undo, 'redo': _redo, 'cut': _cut,
             'copy': _copy, 'paste': _paste, 'find': _find, 'replace': _replace,
-            'goto': _goto, 'format': _format, 'check': _check, 'up': _up, 'down': _down,
-            'close': _close,
+            'goto': _goto, 'comment': _comment, 'format': _format, 'check': _check,
+            'up': _up, 'down': _down, 'close': _close,
             'wrap': _wrap, 'moon': _moon, 'sun': _sun, 'graph': _graph,
             'summary': _summary, 'tablet': _tablet,
             'options': _options, 'refresh': _refresh, 'restart': _restart,

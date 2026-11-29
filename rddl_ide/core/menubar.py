@@ -455,6 +455,10 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     def paste_text():
         _edit_event('<<Paste>>')
 
+    def toggle_comment():
+        last_focused[0].focus_set()
+        last_focused[0].toggle_comment()
+
     # policy SELECT functions
     POLICY_FILES = [('Policy (config or Python)', '*.cfg *.py'), ('Config', '*.cfg'),
                     ('Python', '*.py')]
@@ -934,6 +938,7 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     else:
         REPLACE = shortcuts.add(find_and_replace, 'h', control=True)
         GOTO = shortcuts.add(go_to_line, 'g', control=True)
+    COMMENT = shortcuts.add(toggle_comment, '/', control=True)
     FORMAT = shortcuts.add(format_document, 'f', shift=True, alt=True)
     CHECK = shortcuts.add(check_problem, 'F7')
     RUN = shortcuts.add(evaluate, 'F5')
@@ -992,6 +997,8 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     edit_menu_drop.add_option('Find...', find_text, FIND)
     edit_menu_drop.add_option('Replace...', find_and_replace, REPLACE)
     edit_menu_drop.add_option('Go to Line...', go_to_line, GOTO)
+    edit_menu_drop.add_separator()
+    edit_menu_drop.add_option('Toggle Comment', toggle_comment, COMMENT)
     edit_menu_drop.add_option('Format Domain and Instance', format_document, FORMAT)
 
     # agent menu: the policy file, the built-in baselines, and running the policy
@@ -1043,7 +1050,8 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
          ('paste', f'Paste ({PASTE})', paste_text)),
         (('find', f'Find ({FIND})', find_text),
          ('replace', f'Replace ({REPLACE})', find_and_replace),
-         ('goto', f'Go to line ({GOTO})', go_to_line),
+         ('goto', f'Go to line ({GOTO})', go_to_line)),
+        (('comment', f'Toggle comment ({COMMENT})', toggle_comment),
          ('format', f'Format domain and instance ({FORMAT})', format_document)),
         (('wrap', f'Toggle word wrap ({WRAP})', toggle_word_wrap),
          ('moon', 'Toggle light/dark theme', toggle_theme),
