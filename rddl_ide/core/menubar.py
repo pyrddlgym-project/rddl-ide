@@ -865,6 +865,22 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
         dialog.buttons('Go', go)
         dialog.after(150, lambda: (entry.focus_set(), entry.select_range(0, 'end')))
 
+    def format_document():
+        '''Formats the domain and the instance, each in one step that undo takes back.'''
+        from pyRDDLGym.core.formatter import format_rddl
+        for (editor, noun) in ((domain_editor, 'domain'), (inst_editor, 'instance')):
+            source = editor.content()
+            try:
+                text = format_rddl(source)
+            except Exception as error:
+                _show_error(f'Could not format the {noun}', error)
+                continue
+            if source.strip() and text != source:
+                cursor = editor.index('insert')
+                editor.replace_text(text)
+                editor.mark_set('insert', cursor)
+                editor.see(cursor)
+
     # VIEW functions
     def toggle_theme():
         set_appearance_mode('light' if get_appearance_mode() == 'Dark' else 'dark')
@@ -918,6 +934,7 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     else:
         REPLACE = shortcuts.add(find_and_replace, 'h', control=True)
         GOTO = shortcuts.add(go_to_line, 'g', control=True)
+    FORMAT = shortcuts.add(format_document, 'f', shift=True, alt=True)
     CHECK = shortcuts.add(check_problem, 'F7')
     RUN = shortcuts.add(evaluate, 'F5')
     STEP = shortcuts.add(step_through, 'F10')
@@ -975,6 +992,7 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     edit_menu_drop.add_option('Find...', find_text, FIND)
     edit_menu_drop.add_option('Replace...', find_and_replace, REPLACE)
     edit_menu_drop.add_option('Go to Line...', go_to_line, GOTO)
+    edit_menu_drop.add_option('Format Domain and Instance', format_document, FORMAT)
 
     # agent menu: the policy file, the built-in baselines, and running the policy
     agent_menu = menu.add_cascade("Agent")
@@ -1025,7 +1043,8 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
          ('paste', f'Paste ({PASTE})', paste_text)),
         (('find', f'Find ({FIND})', find_text),
          ('replace', f'Replace ({REPLACE})', find_and_replace),
-         ('goto', f'Go to line ({GOTO})', go_to_line)),
+         ('goto', f'Go to line ({GOTO})', go_to_line),
+         ('format', f'Format domain and instance ({FORMAT})', format_document)),
         (('wrap', f'Toggle word wrap ({WRAP})', toggle_word_wrap),
          ('moon', 'Toggle light/dark theme', toggle_theme),
          ('tablet', 'Toggle tablet mode', toggle_tablet_mode)),
