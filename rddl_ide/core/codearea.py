@@ -72,6 +72,27 @@ ERROR_UNDERLINE = ('#d00000', '#ff6b6b')
 ERROR_TAG = 'rddl_error'
 FONT_SIZE = 14
 
+# the bracket at the cursor and its partner, or in red if it has none
+BRACKET_BACKGROUND = ('#d7dcef', '#3e4560')
+BRACKET_TAG = 'bracket_match'
+BRACKET_ERROR_TAG = 'bracket_unmatched'
+
+
+def bracket_pairs(text):
+    '''Maps the offset of each bracket to that of its partner, or None if it has none.'''
+    (pairs, stack) = ({}, [])
+    for found in re.finditer(r'[][(){}]', text):
+        i = found.start()
+        if text[i] in '([{':
+            stack.append(i)
+        elif stack and text[stack[-1]] + text[i] in ('()', '[]', '{}'):
+            j = stack.pop()
+            (pairs[i], pairs[j]) = (j, i)
+        else:
+            pairs[i] = None
+    pairs.update((j, None) for j in stack)
+    return pairs
+
 
 # pygments styles that color the code in the light and the dark theme
 SYNTAX_STYLES = ('default', 'monokai')
@@ -89,7 +110,13 @@ class CTkCodeViewer(CTkTextbox):
             self.patterns = PYTHON_GRAMMAR
         else:
             self.patterns = RDDL_GRAMMAR
+
+        # brackets in comments and strings are not matched; a docstring before a string
+        self.skipped = re.compile('|'.join(
+            f'(?:{pattern})' for (tag, pattern) in reversed(self.patterns)
+            if tag in token.Comment or tag in token.String))
         self.bind("<KeyRelease>", lambda *_: self.apply())
+        self.bind('<ButtonRelease-1>', self.match_brackets)
         self.bind('<KeyPress>', self._word_boundary)
         self.file_format = FileFormat()
         self.saved_text = ''
@@ -173,7 +200,12 @@ class CTkCodeViewer(CTkTextbox):
             underline=True, 
             underlinefg=self._apply_appearance_mode(ERROR_UNDERLINE))
         self.tag_lower(ERROR_TAG, 'sel')
-        
+        self.tag_config(
+            BRACKET_TAG, background=self._apply_appearance_mode(BRACKET_BACKGROUND))
+        self.tag_config(
+            BRACKET_ERROR_TAG, foreground=self._apply_appearance_mode(ERROR_UNDERLINE))
+        self.tag_lower(BRACKET_TAG, 'sel')
+
     def _set_appearance_mode(self, mode_string):
         super()._set_appearance_mode(mode_string)
         self._style_tags()
@@ -197,6 +229,23 @@ class CTkCodeViewer(CTkTextbox):
             for (i, line) in enumerate(lines, 1):
                 for found in re.finditer(pattern, line):
                     self.tag_add(str(tag), f'{i}.{found.start()}', f'{i}.{found.end()}')
+        self.match_brackets()
+
+    def match_brackets(self, _=None):
+        '''Highlights the bracket before the cursor, else the one after it, and its partner.'''
+        for tag in (BRACKET_TAG, BRACKET_ERROR_TAG):
+            self.tag_remove(tag, '1.0', 'end')
+        text = self.skipped.sub(lambda found: ' ' * len(found.group()), self.content())
+        pairs = bracket_pairs(text)
+        cursor = len(self.get('1.0', 'insert'))
+        for i in (cursor - 1, cursor):
+            if i in pairs:
+                partner = pairs[i]
+                tag = BRACKET_ERROR_TAG if partner is None else BRACKET_TAG
+                for j in (i, partner):
+                    if j is not None:
+                        self.tag_add(tag, f'1.0+{j}c')
+                break
 
 
 class LineNumbers(tkinter.Canvas):
