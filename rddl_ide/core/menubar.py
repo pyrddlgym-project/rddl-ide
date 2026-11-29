@@ -247,22 +247,42 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
             {'domain': domain_editor, 'instance': inst_editor}[location.source].show_error(
                 location.start, location.end)
 
+    # the texts last checked, the status that showed the result, and that status once
+    # the texts are edited, which keeps the result but not its color
+    last_check = None
+
     def check_problem():
-        '''Parses and compiles the domain and instance as they are in the editors.'''
+        '''Parses and compiles the domain and instance as they are in the editors, and
+        shows the result in the color of no errors, warnings or an error.'''
+        nonlocal last_check
         if active_run is not None:
             return
         for editor in (domain_editor, inst_editor):
             editor.clear_error()
         status_bar.show('Checking the domain and instance...')
         status_bar.update_idletasks()
+        texts = (domain_editor.content(), inst_editor.content())
         try:
-            result = check(domain_editor.content(), inst_editor.content())
+            result = check(*texts)
+            status_bar.show(result.summary, result.details,
+                            'warning' if result.warnings else 'ok')
         except Exception as error:
-            status_bar.show(f'Check failed: {type(error).__name__}')
-            _show_error('Check found an error', error)
+            message = strip_ansi(str(error)).strip()
+            first_line = message.partition('\n')[0]
+            status_bar.show(f'✗ {type(error).__name__}: {first_line}',
+                            message if message != first_line else '', 'error')
             highlight_error(str(error))
-            return
-        status_bar.show(result.summary, result.details)
+        (text, details, _) = status_bar.shown
+        last_check = (texts, status_bar.shown, (text + ' · edited since', details, None))
+
+    def show_check_staleness(_=None):
+        '''Shows whether the texts changed since the check whose result is shown.'''
+        if last_check is not None and status_bar.shown in last_check[1:]:
+            texts = (domain_editor.content(), inst_editor.content())
+            status_bar.show(*last_check[1 if texts == last_check[0] else 2])
+
+    for editor in (domain_editor, inst_editor):
+        editor._textbox.bind('<<Modified>>', show_check_staleness, add='+')
 
     def show_summary():
         '''Shows the size and constraints of the domain and instance in the editors.'''

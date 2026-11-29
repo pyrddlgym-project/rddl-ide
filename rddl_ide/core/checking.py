@@ -4,7 +4,7 @@ import os
 import re
 import tempfile
 import warnings
-from typing import Dict, List, NamedTuple, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from rddl_ide.core.dependencies import dependency_graph
 from rddl_ide.core.errorlocation import strip_ansi
@@ -16,7 +16,8 @@ MAX_EXPRESSION = 100
 class CheckResult(NamedTuple):
     summary: str
     details: str
-    
+    warnings: List[str]
+
 
 def _number(value) -> str:
     return f'{float(value):.5g}'
@@ -101,9 +102,9 @@ def _distributions(expr, found: set) -> set:
     return found
 
 
-def _initial_check(sampler) -> str:
-    '''Whether the initial state satisfies the invariants, the no-op action the
-    preconditions, and whether the initial state is terminal.'''
+def _initial_problem(sampler) -> Optional[str]:
+    '''What is wrong with the initial state, if anything: that it violates an invariant,
+    that the no-op action violates a precondition, or that it is terminal.'''
     sampler.reset()
     try:
         sampler.check_state_invariants()
@@ -112,13 +113,19 @@ def _initial_check(sampler) -> str:
         message = strip_ansi(str(error)).strip()
         found = re.match(r'(Invariant|Precondition) (\d+) is not satisfied', message)
         if found is None:
-            return '✗ ' + message.splitlines()[0]
+            return message.splitlines()[0]
         (kind, index) = (found[1].lower(), int(found[2]) + 1)
-        return f'✗ the initial state violates {kind} {index}' if kind == 'invariant' \
-            else f'✗ the no-op action violates {kind} {index}'
-    terminal = sampler.check_terminal_states()
-    return '✓ invariants hold and the no-op action satisfies the preconditions' + (
-        ', but the state is terminal' if terminal else '')
+        return f'the initial state violates {kind} {index}' if kind == 'invariant' \
+            else f'the no-op action violates {kind} {index}'
+    return 'the initial state is terminal' if sampler.check_terminal_states() else None
+
+
+def _irrelevant(domain: str, instance: str) -> List[str]:
+    '''The fluents and non-fluents that cannot affect the reward, terminations,
+    preconditions or observations (a state fluent stands for its next state too).'''
+    return [node.name for node in
+            dependency_graph(domain, instance, include_non_fluents=True).nodes
+            if not node.relevant and not node.name.endswith("'")]
 
 
 def summarize(domain: str, instance: str) -> List[Tuple[str, List[Tuple[str, str]]]]:
@@ -176,19 +183,33 @@ def summarize(domain: str, instance: str) -> List[Tuple[str, List[Tuple[str, str
             constraints.append(('Action bounds', '\n'.join(bound_rows)))
         if loose_rows:
             constraints.append(('Not a bound', '\n'.join(loose_rows)))
-        constraints.append(('Initial state', _initial_check(env.sampler)))
-        irrelevant = [node.name for node in
-                      dependency_graph(domain, instance, include_non_fluents=True).nodes
-                      if not node.relevant]
-        fluents.append(('Irrelevant', ', '.join(irrelevant) or 'none'))
+        problem = _initial_problem(env.sampler)
+        constraints.append(('Initial state', '✗ ' + problem if problem else
+                            '✓ invariants hold and the no-op action satisfies the '
+                            'preconditions'))
+        fluents.append(('Irrelevant', ', '.join(_irrelevant(domain, instance)) or 'none'))
         return [('Problem', problem), ('Fluents', fluents), ('Constraints', constraints)]
     finally:
         env.close()
 
 
+def _warnings(env, domain: str, instance: str) -> List[str]:
+    '''What is likely a mistake in the RDDL texts, though pyRDDLGym accepts them.'''
+    found = [problem[0].upper() + problem[1:]
+             for problem in [_initial_problem(env.sampler)] if problem]
+    irrelevant = _irrelevant(domain, instance)
+    if irrelevant:
+        names = ', '.join(irrelevant[:MAX_LISTED])
+        if len(irrelevant) > MAX_LISTED:
+            names += f' … {len(irrelevant) - MAX_LISTED} more'
+        found.append(f"{names} can't affect the reward, terminations, preconditions "
+                     f"or observations")
+    return found
+
+
 def check(domain: str, instance: str) -> CheckResult:
     '''Raises the error of pyRDDLGym if the RDDL texts have one, else returns a summary
-    of the model.'''
+    of the model, which starts with its warnings if it has any.'''
     env = _environment(domain, instance)
     try:
         model = env.model
@@ -208,9 +229,15 @@ def check(domain: str, instance: str) -> CheckResult:
             details += ['Preconditions that are not a bound on one action fluent '
                         '(so not part of the action space):'] + \
                 [f'  {row}' for row in loose_rows]
+        warnings = _warnings(env, domain, instance)
+        if warnings:
+            details = ['Warnings:'] + [f'  ⚠ {warning}' for warning in warnings] + \
+                ([''] + details if details else [])
+        count = len(warnings)
         summary = ' · '.join([
-            'No errors', model.domain_name, f'{", ".join(parts)} fluents',
+            f'⚠ {count} warning{"s" if count > 1 else ""}' if count else '✓ No errors',
+            model.domain_name, f'{", ".join(parts)} fluents',
             f'horizon {model.horizon}'] + bound_parts)
-        return CheckResult(summary, '\n'.join(details))
+        return CheckResult(summary, '\n'.join(details), warnings)
     finally:
         env.close()

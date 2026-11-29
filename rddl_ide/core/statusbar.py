@@ -70,14 +70,18 @@ class StatusLine(CTkFrame):
                               text_color=palette['text'], font=self._font)
         self.label.pack(side='left', fill='x', expand=True)
         self._details = Tooltip(self.label, '')
+        self.shown = (text, '', None)
 
-    def show(self, text: str, details: str='') -> None:
-        '''Shows the text, with the details in a tooltip if there are any.'''
+    def show(self, text: str, details: str='', level: Optional[str]=None) -> None:
+        '''Shows the text, in the color of its level ('ok', 'warning' or 'error') if it
+        has one, with the details in a tooltip if there are any.'''
+        self.shown = (text, details, level)
         self._details.text = details
         if not details:
             self._details._hide()
         try:
-            self.label.configure(text=text + ('  ⓘ' if details else ''))
+            self.label.configure(text=text + ('  ⓘ' if details else ''),
+                                 text_color=ThemeManager.theme['Palette'][level or 'text'])
         except TclError:
             pass
 
