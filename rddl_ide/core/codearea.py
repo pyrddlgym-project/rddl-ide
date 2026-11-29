@@ -78,6 +78,9 @@ BRACKET_BACKGROUND = ('#d7dcef', '#3e4560')
 BRACKET_TAG = 'bracket_match'
 BRACKET_ERROR_TAG = 'bracket_unmatched'
 
+# the lines edited since they were last highlighted
+EDITED_TAG = 'edited'
+
 
 def bracket_pairs(text):
     '''Maps the offset of each bracket to that of its partner, or None if it has none.'''
@@ -125,6 +128,52 @@ class CTkCodeViewer(CTkTextbox):
         self._check_pending = False
         self._textbox.bind('<<Modified>>', self._schedule_check, add='+')
         self._style_tags()
+        self._highlight_pending = False
+        self._track_edits()
+
+    def _track_edits(self):
+        '''Marks the lines that each insertion or deletion changes with EDITED_TAG, which
+        moves with the text, and highlights them once idle. It replaces the command of the
+        text widget, so it sees every edit: typing, pasting, undo and code alike.'''
+        textbox = self._textbox
+        (widget, original) = (textbox._w, textbox._w + '_edits')
+        call = self.tk.call
+        call('rename', widget, original)
+
+        def dispatch(operation, *args):
+            if operation not in ('insert', 'delete', 'replace'):
+                return call(original, operation, *args)
+
+            # marks where each change starts, which stay there as the text changes; text
+            # inserted at the end goes before the last new line, which Tk always keeps
+            starts = args[0::2] if operation == 'delete' else args[:1]
+            marks = [f'{EDITED_TAG}{k}' for k in range(len(starts))]
+            for (mark, start) in zip(marks, starts):
+                call(original, 'mark', 'set', mark, start)
+                if call(original, 'compare', mark, '==', 'end'):
+                    call(original, 'mark', 'set', mark, 'end - 1 chars')
+                call(original, 'mark', 'gravity', mark, 'left')
+            result = call(original, operation, *args)
+            inserted = sum(len(chars) for chars in
+                           args[{'insert': 1, 'replace': 2}.get(operation, len(args))::2])
+            for mark in marks:
+                call(original, 'tag', 'add', EDITED_TAG, f'{mark} linestart',
+                     f'{mark} + {inserted} chars lineend')
+                call(original, 'mark', 'unset', mark)
+            if not self._highlight_pending:
+                self._highlight_pending = True
+                self.after_idle(self._highlight_edits)
+            return result
+
+        self.tk.createcommand(widget, dispatch)
+        textbox._tclCommands = (textbox._tclCommands or []) + [widget]
+
+    def _highlight_edits(self):
+        self._highlight_pending = False
+        try:
+            self.apply()
+        except TclError:
+            pass
 
     def _word_boundary(self, event):
         '''Ends an undo step before each space, tab or new line typed, so that undo takes
@@ -250,14 +299,20 @@ class CTkCodeViewer(CTkTextbox):
         self.tag_remove(ERROR_TAG, '1.0', 'end')
 
     def apply(self):
-        '''Highlights the syntax, removing the highlighting of text that no longer matches.'''
-        lines = self.get('1.0', 'end').splitlines()
-        for tag in {str(tag) for (tag, _) in self.patterns}:
-            self.tag_remove(tag, '1.0', 'end')
-        for (tag, pattern) in self.patterns:
-            for (i, line) in enumerate(lines, 1):
-                for found in re.finditer(pattern, line):
-                    self.tag_add(str(tag), f'{i}.{found.start()}', f'{i}.{found.end()}')
+        '''Highlights the syntax of the lines edited since it last did, removing the
+        highlighting of text that no longer matches.'''
+        edited = [str(index) for index in self.tag_ranges(EDITED_TAG)]
+        self.tag_remove(EDITED_TAG, '1.0', 'end')
+        tags = {str(tag) for (tag, _) in self.patterns}
+        for (first, last) in zip(edited[0::2], edited[1::2]):
+            (first, last) = (f'{first} linestart', f'{last} lineend')
+            for tag in tags:
+                self.tag_remove(tag, first, last)
+            row = int(self.index(first).split('.')[0])
+            for (i, line) in enumerate(self.get(first, last).split('\n'), row):
+                for (tag, pattern) in self.patterns:
+                    for found in re.finditer(pattern, line):
+                        self.tag_add(str(tag), f'{i}.{found.start()}', f'{i}.{found.end()}')
         self.match_brackets()
 
     def match_brackets(self, _=None):
