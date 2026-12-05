@@ -231,6 +231,15 @@ def _format(pen):
         pen.line((x, y), (end, y))
 
 
+def _rename(pen):
+    '''A text field with a text cursor in it.'''
+    pen.line((12.5, 7), (3, 7), (3, 17), (12.5, 17), radius=1.5)
+    pen.line((19.5, 7), (21, 7), (21, 17), (19.5, 17), radius=1.5)
+    pen.line((16, 4), (16, 20))
+    for y in (4, 20):
+        pen.line((13.5, y), (18.5, y))
+
+
 def _check(pen):
     pen.circle((12, 12), 9.5)
     pen.line((7.5, 12.5), (10.5, 15.5), (16.5, 9))
@@ -366,7 +375,7 @@ DRAWINGS = {'new': _new, 'load': _load, 'repository': _repository, 'save': _save
             'load_weights': _load_weights, 'save_weights': _save_weights, 'run': _run,
             'record': _record, 'stop': _stop, 'undo': _undo, 'redo': _redo, 'cut': _cut,
             'copy': _copy, 'paste': _paste, 'find': _find, 'replace': _replace,
-            'goto': _goto, 'comment': _comment, 'format': _format, 'check': _check,
+            'goto': _goto, 'comment': _comment, 'format': _format, 'rename': _rename, 'check': _check,
             'up': _up, 'down': _down, 'close': _close,
             'wrap': _wrap, 'moon': _moon, 'sun': _sun, 'graph': _graph,
             'summary': _summary, 'tablet': _tablet,

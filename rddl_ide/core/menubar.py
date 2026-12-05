@@ -909,6 +909,55 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
                 editor.mark_set('insert', cursor)
                 editor.see(cursor)
 
+    def rename_symbol():
+        '''Renames the symbol at the cursor in the domain and the instance, each in one
+        step that undo takes back.'''
+        from rddl_ide.core import renaming
+        editor = edit_target()
+        if editor is policy_editor:
+            status_bar.show('Rename works in the domain and the instance')
+            return
+        offset = len(editor.get('1.0', 'insert'))
+        try:
+            old = renaming.symbol_at(editor.content(), offset)
+        except Exception as error:
+            _show_error('Could not read the symbol at the cursor', error)
+            return
+        if old is None:
+            status_bar.show('Place the cursor on a pvariable, type, object, enum value or '
+                            '?variable to rename it')
+            return
+        dialog = Dialog(root, 'Rename Symbol')
+        entry = dialog.field(f'Rename {old} to', CTkEntry(dialog.body))
+        entry.insert(0, old)
+
+        def apply():
+            new = entry.get().strip()
+            editors = (domain_editor, inst_editor)
+            texts = tuple(e.content() for e in editors)
+            reason = renaming.check_name(texts, old, new)
+            if reason is not None:
+                entry.configure(border_color=RECORD_COLOR)
+                status_bar.show(reason)
+                return
+            dialog.destroy()
+            count = 0
+            for (e, source) in zip(editors, texts):
+                (text, spans) = renaming.rename(source, old, new)
+                count += len(spans)
+                if spans:
+                    cursor = len(e.get('1.0', 'insert'))
+                    e.replace_text(text)
+                    index = f'1.0+{renaming.moved(cursor, spans, old, new)}c'
+                    e.mark_set('insert', index)
+                    e.see(index)
+            editor.focus_set()
+            status_bar.show(f'Renamed {old} to {new} in {count} place'
+                            f'{"s" if count != 1 else ""} of the domain and instance')
+
+        dialog.buttons('Rename', apply)
+        dialog.after(150, lambda: (entry.focus_set(), entry.select_range(0, 'end')))
+
     # VIEW functions
     def toggle_theme():
         set_appearance_mode('light' if get_appearance_mode() == 'Dark' else 'dark')
@@ -964,6 +1013,7 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
         GOTO = shortcuts.add(go_to_line, 'g', control=True)
     COMMENT = shortcuts.add(toggle_comment, '/', control=True)
     FORMAT = shortcuts.add(format_document, 'f', shift=True, alt=True)
+    RENAME = shortcuts.add(rename_symbol, 'F2')
     CHECK = shortcuts.add(check_problem, 'F7')
     RUN = shortcuts.add(evaluate, 'F5')
     STEP = shortcuts.add(step_through, 'F10')
@@ -1024,6 +1074,7 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
     edit_menu_drop.add_separator()
     edit_menu_drop.add_option('Toggle Comment', toggle_comment, COMMENT)
     edit_menu_drop.add_option('Format Domain and Instance', format_document, FORMAT)
+    edit_menu_drop.add_option('Rename Symbol...', rename_symbol, RENAME)
 
     # agent menu: the policy file, the built-in baselines, and running the policy
     agent_menu = menu.add_cascade("Agent")
@@ -1076,7 +1127,8 @@ def assign_menubar_functions(menu, root, domain_pane, inst_pane, policy_pane,
          ('replace', f'Replace ({REPLACE})', find_and_replace),
          ('goto', f'Go to line ({GOTO})', go_to_line)),
         (('comment', f'Toggle comment ({COMMENT})', toggle_comment),
-         ('format', f'Format domain and instance ({FORMAT})', format_document)),
+         ('format', f'Format domain and instance ({FORMAT})', format_document),
+         ('rename', f'Rename symbol ({RENAME})', rename_symbol)),
         (('wrap', f'Toggle word wrap ({WRAP})', toggle_word_wrap),
          ('moon', 'Toggle light/dark theme', toggle_theme),
          ('tablet', 'Toggle tablet mode', toggle_tablet_mode)),
